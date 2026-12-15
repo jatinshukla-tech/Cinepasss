@@ -1,0 +1,17 @@
+# Stage 1 acceptance checklist
+- [ ] Six fictional films display.
+- [ ] Search by title, cinema and future date.
+- [ ] Genre and language filters work.
+- [ ] Sort by title and lowest price.
+- [ ] No-results message appears for unmatched filters.
+- [ ] Only future showtimes can be selected.
+- [ ] Occupied seats cannot be selected.
+- [ ] Standard and premium seat pricing is correct.
+- [ ] Weekend shows apply a 10% surcharge to subtotal.
+- [ ] Missing name/email and invalid email are rejected.
+- [ ] Empty seat selection is rejected.
+- [ ] Confirmation shows unique reservation reference and fare.
+- [ ] Refresh retains reservations using LocalStorage.
+- [ ] View and cancel work; cancelled seats are released in this browser.
+- [ ] No unexpected JavaScript errors in browser console.
+- [ ] Responsive layout and keyboard navigation work.

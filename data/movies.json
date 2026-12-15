@@ -1,0 +1,118 @@
+{
+  "movies": [
+    {
+      "id": "skybound",
+      "title": "Skybound",
+      "genre": "Adventure",
+      "language": "English",
+      "duration": 125,
+      "cinema": "Grand Cinema",
+      "screen": "Screen 1",
+      "showtimes": [
+        {
+          "id": "skybound-show",
+          "dateOffset": 1,
+          "time": "10:30",
+          "standardPrice": 180,
+          "premiumPrice": 240
+        }
+      ],
+      "description": "A fictional adventure film created for the CinePass project."
+    },
+    {
+      "id": "silent-signal",
+      "title": "Silent Signal",
+      "genre": "Thriller",
+      "language": "English",
+      "duration": 118,
+      "cinema": "Metro Cinema",
+      "screen": "Screen 2",
+      "showtimes": [
+        {
+          "id": "silent-signal-show",
+          "dateOffset": 1,
+          "time": "14:15",
+          "standardPrice": 180,
+          "premiumPrice": 250
+        }
+      ],
+      "description": "A fictional thriller film created for the CinePass project."
+    },
+    {
+      "id": "city-lights",
+      "title": "City Lights",
+      "genre": "Drama",
+      "language": "Hindi",
+      "duration": 132,
+      "cinema": "Star Cinema",
+      "screen": "Screen 3",
+      "showtimes": [
+        {
+          "id": "city-lights-show",
+          "dateOffset": 2,
+          "time": "18:00",
+          "standardPrice": 160,
+          "premiumPrice": 220
+        }
+      ],
+      "description": "A fictional drama film created for the CinePass project."
+    },
+    {
+      "id": "ocean-echo",
+      "title": "Ocean Echo",
+      "genre": "Adventure",
+      "language": "English",
+      "duration": 110,
+      "cinema": "Grand Cinema",
+      "screen": "Screen 2",
+      "showtimes": [
+        {
+          "id": "ocean-echo-show",
+          "dateOffset": 2,
+          "time": "16:00",
+          "standardPrice": 190,
+          "premiumPrice": 260
+        }
+      ],
+      "description": "A fictional adventure film created for the CinePass project."
+    },
+    {
+      "id": "last-platform",
+      "title": "The Last Platform",
+      "genre": "Thriller",
+      "language": "Hindi",
+      "duration": 121,
+      "cinema": "Metro Cinema",
+      "screen": "Screen 1",
+      "showtimes": [
+        {
+          "id": "last-platform-show",
+          "dateOffset": 3,
+          "time": "12:30",
+          "standardPrice": 170,
+          "premiumPrice": 230
+        }
+      ],
+      "description": "A fictional thriller film created for the CinePass project."
+    },
+    {
+      "id": "paper-moons",
+      "title": "Paper Moons",
+      "genre": "Romance",
+      "language": "Hindi",
+      "duration": 115,
+      "cinema": "Star Cinema",
+      "screen": "Screen 1",
+      "showtimes": [
+        {
+          "id": "paper-moons-show",
+          "dateOffset": 4,
+          "time": "15:00",
+          "standardPrice": 150,
+          "premiumPrice": 210
+        }
+      ],
+      "description": "A fictional romance film created for the CinePass project."
+    }
+  ]
+}
