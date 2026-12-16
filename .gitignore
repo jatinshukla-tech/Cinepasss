@@ -1,0 +1,22 @@
+# Terraform generated files
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/crash.log
+**/crash.*.log
+
+# Terraform variable files
+**/*.tfvars
+**/*.tfvars.json
+
+# Private keys
+**/*.pem
+**/*.key
+
+# AWS credentials
+.aws/
+**/credentials
+
+# Environment secrets
+.env
+.env.*

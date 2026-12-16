@@ -1,0 +1,6 @@
+aws_region = "ap-south-1"
+team_name = "jatinteam"
+bucket_suffix = "replacewithunique12345"
+instance_type = "t3.micro"
+ssh_key_name = "priyanshukp.pem"
+admin_ip_cidr = "103.178.166.73"
