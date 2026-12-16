@@ -1,0 +1,12 @@
+groups:
+  - name: cinepass
+    rules:
+      - alert: WebsiteDown
+        expr: probe_success == 0
+        for: 30s
+      - alert: HighCPU
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100) > 80
+        for: 2m
+      - alert: HighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 85
+        for: 2m

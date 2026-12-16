@@ -1,0 +1,20 @@
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./alerts.yml:/etc/prometheus/alerts.yml
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    ports: ["9115:9115"]
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports: ["3000:3000"]
+    environment:
+      - GF_SMTP_ENABLED=true
+      - GF_SMTP_HOST=mailpit:1025
+      - GF_SMTP_FROM_ADDRESS=grafana@cinepass.local
+  mailpit:
+    image: axllent/mailpit
+    ports: ["8025:8025"]
