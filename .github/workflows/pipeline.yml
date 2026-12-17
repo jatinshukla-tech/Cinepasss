@@ -1,0 +1,243 @@
+name: CinePass CI/CD Pipeline
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Rollback only: Verified Release ID from S3 Recovery (e.g. cinepass-v1.0.0-abc1234)"
+        required: true
+
+jobs:
+  # 1. Runs on Pull Requests and Pushes to main
+  validate:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check
+        run: |
+          shopt -s nullglob
+          for file in *.js js/*.js tests/*.js; do
+            echo "Checking $file..."
+            node --check "$file"
+          done
+
+      - name: Unit tests
+        run: |
+          if [ -f tests/unit.js ]; then
+            node tests/unit.js
+          elif [ -f test.js ]; then
+            node test.js
+          else
+            echo "No unit test file found, skipping."
+          fi
+
+      - name: Local browser smoke test (PRs only)
+        if: github.event_name == 'pull_request'
+        run: |
+          npm i playwright > /dev/null && npx playwright install --with-deps chromium
+          python3 -m http.server 8000 &
+          sleep 2
+          BASE_URL=http://localhost:8000 node tests/smoke.js
+
+  # 2. Runs on Pull Requests only
+  terraform_validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform init & validate
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  # 3. Runs on Push to main only (after validate passes)
+  deploy:
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ vars.EC2_HOST || secrets.EC2_HOST }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      S3_ARTIFACTS: ${{ vars.S3_ARTIFACTS_BUCKET }}
+      S3_RECOVERY: ${{ vars.S3_RECOVERY_BUCKET }}
+      S3_EVIDENCE: ${{ vars.S3_EVIDENCE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Package release
+        run: |
+          if [ -f data/version.json ]; then
+            VERSION=$(node -p "require('./data/version.json').version")
+          elif [ -f version.json ]; then
+            VERSION=$(node -p "require('./version.json').version")
+          else
+            VERSION="1.0.0"
+          fi
+          ID="cinepass-v${VERSION}-${GITHUB_SHA::7}"
+          echo "ID=$ID" >> "$GITHUB_ENV"
+          zip -rq "$ID.zip" index.html css/ js/ assets/ data/ 2>/dev/null || zip -rq "$ID.zip" . -x ".git/*" ".github/*" "infra/*" "monitoring/*" "docs/*"
+          sha256sum "$ID.zip" > "$ID.zip.sha256"
+          printf '{"release":"%s","version":"%s","commit":"%s","time":"%s"}\n' \
+            "$ID" "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > "$ID.json"
+          cat "$ID.json"
+
+      - name: Upload to S3 Artifacts bucket
+        id: s3_artifacts
+        run: |
+          aws s3 cp "$ID.zip" "s3://$S3_ARTIFACTS/releases/$ID.zip"
+          aws s3 cp "$ID.zip.sha256" "s3://$S3_ARTIFACTS/releases/$ID.zip.sha256"
+          aws s3 cp "$ID.json" "s3://$S3_ARTIFACTS/releases/$ID.json"
+
+      - name: Save GitHub release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: |
+            cinepass-*.zip
+            cinepass-*.sha256
+            cinepass-*.json
+
+      - name: Transfer to EC2
+        id: transfer
+        run: |
+          test -n "$HOST" || { echo "EC2_HOST is empty"; exit 1; }
+          printf '%s\n' "$EC2_SSH_KEY" > key && chmod 600 key
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=20 -o ConnectionAttempts=5 \
+            -i key "$ID.zip" "ec2-user@$HOST:/tmp/"
+
+      - name: Release on EC2
+        id: release
+        run: ssh -o StrictHostKeyChecking=no -i key "ec2-user@$HOST" "/opt/release.sh /tmp/$ID.zip"
+
+      - name: Install Playwright
+        run: npm i playwright > /dev/null && npx playwright install --with-deps chromium
+
+      - name: Post-deployment smoke test
+        id: smoke
+        run: |
+          set -o pipefail
+          BASE_URL="http://$HOST" node tests/smoke.js | tee smoke.log
+
+      - name: Promote verified release to S3 Recovery bucket
+        if: steps.smoke.outcome == 'success'
+        run: |
+          aws s3 cp "$ID.zip" "s3://$S3_RECOVERY/verified/$ID.zip"
+          aws s3 cp "$ID.zip.sha256" "s3://$S3_RECOVERY/verified/$ID.zip.sha256"
+          aws s3 cp "$ID.json" "s3://$S3_RECOVERY/verified/$ID.json"
+
+      - name: Archive evidence to S3 Evidence bucket
+        if: always()
+        run: |
+          cat <<EOF > release-record.json
+          {
+            "release_id": "$ID",
+            "commit": "$GITHUB_SHA",
+            "time_utc": "$(date -u +%FT%TZ)",
+            "s3_artifacts_upload": "${{ steps.s3_artifacts.outcome }}",
+            "file_transfer": "${{ steps.transfer.outcome }}",
+            "ec2_release": "${{ steps.release.outcome }}",
+            "smoke_verification": "${{ steps.smoke.outcome }}"
+          }
+          EOF
+          aws s3 cp release-record.json "s3://$S3_EVIDENCE/deployments/$ID/release-record.json"
+          [ -f smoke.log ] && aws s3 cp smoke.log "s3://$S3_EVIDENCE/deployments/$ID/smoke.log"
+
+      - name: Release record summary
+        if: always()
+        run: |
+          {
+            echo "### CinePass Release Record"
+            echo "- **Release ID:** $ID"
+            echo "- **Commit:** $GITHUB_SHA"
+            echo "- **Time (UTC):** $(date -u +%FT%TZ)"
+            echo "- **S3 Artifacts Upload:** ${{ steps.s3_artifacts.outcome }}"
+            echo "- **File Transfer (EC2):** ${{ steps.transfer.outcome }}"
+            echo "- **Release on Server:** ${{ steps.release.outcome }}"
+            echo "- **Verification (Smoke):** ${{ steps.smoke.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save smoke log artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-log
+          path: smoke.log
+          if-no-files-found: ignore
+
+  # 4. Runs only when manually triggered via Actions -> Run workflow
+  rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      HOST: ${{ vars.EC2_HOST || secrets.EC2_HOST }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      S3_RECOVERY: ${{ vars.S3_RECOVERY_BUCKET }}
+      S3_EVIDENCE: ${{ vars.S3_EVIDENCE_BUCKET }}
+      ID: ${{ github.event.inputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Download verified package from S3 Recovery bucket
+        run: |
+          aws s3 cp "s3://$S3_RECOVERY/verified/$ID.zip" "$ID.zip"
+          aws s3 cp "s3://$S3_RECOVERY/verified/$ID.zip.sha256" "$ID.zip.sha256"
+          sha256sum -c "$ID.zip.sha256"
+
+      - name: Transfer and release on EC2
+        run: |
+          test -n "$HOST" || { echo "EC2_HOST is empty"; exit 1; }
+          printf '%s\n' "$EC2_SSH_KEY" > key && chmod 600 key
+          scp -o StrictHostKeyChecking=no -o ConnectTimeout=20 -o ConnectionAttempts=5 \
+            -i key "$ID.zip" "ec2-user@$HOST:/tmp/"
+          ssh -o StrictHostKeyChecking=no -i key "ec2-user@$HOST" "/opt/release.sh /tmp/$ID.zip"
+
+      - name: Install Playwright
+        run: npm i playwright > /dev/null && npx playwright install --with-deps chromium
+
+      - name: Verify recovery
+        run: |
+          set -o pipefail
+          BASE_URL="http://$HOST" node tests/smoke.js | tee rollback-smoke.log
+
+      - name: Archive rollback evidence
+        if: always()
+        run: |
+          aws s3 cp rollback-smoke.log "s3://$S3_EVIDENCE/rollbacks/$ID-$(date -u +%Y%m%d%H%M%S)-smoke.log"
